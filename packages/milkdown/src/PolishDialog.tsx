@@ -1,17 +1,41 @@
 'use client'
 
-import { createElement, useEffect, useMemo, useRef } from 'react'
+import { Fragment, createElement, useEffect, useMemo, useRef } from 'react'
+import type { ComponentType, ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { renderToStaticMarkup } from 'react-dom/server'
-import { Check, RotateCcw, Sparkles, X } from 'lucide-react'
+import { Check, Ellipsis, RotateCcw, Sparkles, X } from 'lucide-react'
 import { MilkdownContent } from './MilkdownContent'
 import { diffSegments, diffStats } from './polish-diff'
 import type { DiffSegment } from './polish-diff'
 import type { MediaUrlResolver } from './media'
-import { buildBlockDiff } from './render-diff'
+import { buildBlockDiff, groupBlockDiffRows } from './render-diff'
 import type { BlockDiff, BlockRow } from './render-diff'
 
+export interface PolishDialogFrameProps {
+  children: ReactNode
+  title: string
+  onReject: () => void
+}
+
+function NativePolishDialogFrame({ children, onReject }: PolishDialogFrameProps) {
+  const dialogRef = useRef<HTMLDialogElement>(null)
+  useEffect(() => {
+    const dialog = dialogRef.current
+    if (dialog && !dialog.open) dialog.showModal()
+  }, [])
+  return createPortal(
+    <dialog ref={dialogRef} className="milkdown-polish-dialog" aria-labelledby="milkdown-polish-dialog-title"
+      onCancel={event => { event.preventDefault(); onReject() }}
+      onClick={event => { if (event.target === event.currentTarget) onReject() }}>
+      {children}
+    </dialog>,
+    document.body,
+  )
+}
+
 export interface PolishDialogProps {
+  frame?: ComponentType<PolishDialogFrameProps>
   language: 'zh' | 'en'
   /** 按钮文案，同时用作浮窗标题；缺省「AI 润色」。 */
   label: string
@@ -40,12 +64,14 @@ const labels = {
     accept: '替换原文', reject: '放弃', hint: '确认前正文不会有任何改动；替换后可用 Ctrl+Z 整步撤销。',
     unchanged: '与原文完全一致', empty: '（空）', card: '［媒体卡片］', noBlock: '（无）',
     changes: (count: number) => `${count} 处改动`,
+    context: (count: number) => `${count} 段未修改内容`, expand: '展开', collapse: '收起',
   },
   en: {
     before: 'Before', after: 'After', generating: 'Polishing…', stop: 'Stop', retry: 'Regenerate',
     accept: 'Replace', reject: 'Discard', hint: 'Nothing changes until you confirm. The replacement is a single undo step.',
     unchanged: 'Identical to the original', empty: '(empty)', card: '[media card]', noBlock: '(none)',
     changes: (count: number) => `${count} change${count === 1 ? '' : 's'}`,
+    context: (count: number) => `${count} unchanged blocks`, expand: 'Expand', collapse: 'Collapse',
   },
 }
 
@@ -100,18 +126,12 @@ function renderMarkdownHtml(markdown: string, resolveMediaUrl?: MediaUrlResolver
  * HTML、再按顶层区块对齐，一行一块地并排显示。润色整篇时用源码行对照基本没法读 ——
  * 一条 `::media{...}` 就是一行几百字的 JSON，而用户想看的其实是「这几段被改成了什么样」。
  */
-export function PolishDialog({ language, label, variant = 'polish', before, after, streaming, resolveMediaUrl, onAccept, onReject, onRetry, onStop }: PolishDialogProps) {
-  const dialogRef = useRef<HTMLDialogElement>(null)
+export function PolishDialog({ frame: Frame = NativePolishDialogFrame, language, label, variant = 'polish', before, after, streaming, resolveMediaUrl, onAccept, onReject, onRetry, onStop }: PolishDialogProps) {
   const zh = language !== 'en'
   const text = labels[zh ? 'zh' : 'en']
   // 「润色后」在工具改稿的场景里是错的措辞：那次改动可能只是改了个错别字或换了语序。
   const beforeTitle = variant === 'edit' ? (zh ? '修改前' : 'Before edit') : text.before
   const afterTitle = variant === 'edit' ? (zh ? '修改后' : 'After edit') : text.after
-
-  useEffect(() => {
-    const dialog = dialogRef.current
-    if (dialog && !dialog.open) dialog.showModal()
-  }, [])
 
   // 流式期间每来一小段就重算一次渲染与对齐毫无意义（而且会跟光标抢视觉重点）：
   // 生成中只铺原文，生成完再算一次渲染式对照。
@@ -129,6 +149,7 @@ export function PolishDialog({ language, label, variant = 'polish', before, afte
     const diff = buildBlockDiff(renderMarkdownHtml(before, resolverRef.current), renderMarkdownHtml(after, resolverRef.current))
     return diff.rows.length > 0 ? diff : null
   }, [streaming, before, after])
+  const blockGroups = useMemo(() => blockDiff ? groupBlockDiffRows(blockDiff.rows) : [], [blockDiff])
 
   const plainDiff = useMemo(
     () => (streaming || blockDiff ? null : diffSegments(shownBefore, shownAfter)),
@@ -169,14 +190,15 @@ export function PolishDialog({ language, label, variant = 'polish', before, afte
     )
   }
 
-  return createPortal(
-    <dialog
-      ref={dialogRef}
-      className="milkdown-polish-dialog"
-      aria-labelledby="milkdown-polish-dialog-title"
-      onCancel={(event) => { event.preventDefault(); onReject() }}
-      onClick={(event) => { if (event.target === event.currentTarget) onReject() }}
-    >
+  const renderRows = (rows: readonly BlockRow[], start: number) => rows.map((row, index) => (
+    <div className={`milkdown-polish-row is-${row.type}`} key={start + index}>
+      {cell('left', row)}
+      {cell('right', row)}
+    </div>
+  ))
+
+  return (
+    <Frame title={label} onReject={onReject}>
       <header>
         <div className="milkdown-polish-heading">
           <Sparkles size={16} aria-hidden />
@@ -194,12 +216,17 @@ export function PolishDialog({ language, label, variant = 'polish', before, afte
             <span>{beforeTitle}</span>
             <span>{afterTitle}</span>
           </div>
-          {blockDiff.rows.map((row, index) => (
-            <div className={`milkdown-polish-row is-${row.type}`} key={index}>
-              {cell('left', row)}
-              {cell('right', row)}
-            </div>
-          ))}
+          {blockGroups.map(group => group.collapsed ? (
+            <details className="milkdown-polish-context" key={group.start}>
+              <summary>
+                <Ellipsis size={16} aria-hidden />
+                <span>{text.context(group.rows.length)}</span>
+                <span className="milkdown-polish-context-expand">{text.expand}</span>
+                <span className="milkdown-polish-context-collapse">{text.collapse}</span>
+              </summary>
+              {renderRows(group.rows, group.start)}
+            </details>
+          ) : <Fragment key={group.start}>{renderRows(group.rows, group.start)}</Fragment>)}
         </div>
       ) : (
         <div className="milkdown-polish-body">
@@ -245,7 +272,6 @@ export function PolishDialog({ language, label, variant = 'polish', before, afte
             </>}
         </div>
       </footer>
-    </dialog>,
-    document.body,
+    </Frame>
   )
 }

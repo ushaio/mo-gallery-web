@@ -6,7 +6,7 @@
     "commit": "1a9536ecf14fa76fe1f96c5c32eb343179d13774",
     "dirty": true
   },
-  "syncedAt": "2026-11-28T01:47:03.685Z",
+  "syncedAt": "2026-11-30T13:25:47.327Z",
   "packages": {
     "admin-console": {
       "hash": "sha256:890018a5fafaf3aa708d184514563b2c4d1f5d5bdcd5d8aee40b42fba6625ae4",
@@ -25,12 +25,12 @@
       "files": 8
     },
     "image-pipeline": {
-      "hash": "sha256:a1b7d920cd2ebc79ae26344dc227a7fd3250b7da559a6d2b6e87f0c369792444",
-      "files": 7
+      "hash": "sha256:56534987f43e4e0be11aae8967c2517aeeb02630cf9d78a85268ab0b30f4e550",
+      "files": 9
     },
     "milkdown": {
-      "hash": "sha256:9d74ba8b72a603e6bdded4ed83ac8e9dc13fcfcd44d687d1cd1be421cd288735",
-      "files": 34
+      "hash": "sha256:6ac22db9bfce32362312e256bbfce153817da9f23db5028a74a38be238b8df14",
+      "files": 35
     },
     "mo-editor": {
       "hash": "sha256:f6830c74c8b60c808745e086a793b630ffd3df3f686c910968dc60bfcc8b7a97",

@@ -8,7 +8,9 @@
   "types": "./src/index.ts",
   "exports": {
     ".": "./src/index.ts",
-    "./node": "./src/node.ts"
+    "./node": "./src/node.ts",
+    "./colors": "./src/colors.ts",
+    "./palette-postgres": "./src/palette-postgres.ts"
   },
   "scripts": {
     "typecheck": "tsc --noEmit"

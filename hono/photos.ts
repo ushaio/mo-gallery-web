@@ -1,5 +1,7 @@
 import 'server-only'
 import { Hono } from 'hono'
+import { hexToLab, parsePaletteFilter } from '@mo-gallery/image-pipeline/colors'
+import { POSTGRES_PALETTE_MATCH } from '@mo-gallery/image-pipeline/palette-postgres'
 import { Prisma } from '@/generated/prisma/client'
 import { db } from '~/server/lib/db'
 import { authMiddleware, AuthVariables } from './middleware/auth'
@@ -316,6 +318,26 @@ photos.get('/photos', async (c) => {
 // ─── 管理端照片列表（不过滤 showFlag，支持分页） ──────
 photos.get('/admin/photos', authMiddleware, async (c) => {
   try {
+    let palette: ReturnType<typeof parsePaletteFilter>
+    try {
+      palette = parsePaletteFilter(c.req.query('paletteColor'), c.req.query('paletteTolerance'))
+    } catch {
+      return c.json({ error: '画面颜色或近似范围无效' }, 400)
+    }
+    let paletteIds: string[] | undefined
+    if (palette) {
+      const lab = hexToLab(palette.color)
+      const matches = await db.$queryRaw<{ id: string }[]>(Prisma.sql`
+        SELECT p.id FROM "Photo" p
+        CROSS JOIN (SELECT ${palette.color}::text AS hex, ${lab.l}::double precision AS l, ${lab.a}::double precision AS a,
+          ${lab.b}::double precision AS b, ${palette.tolerance}::double precision AS threshold) target
+        WHERE EXISTS (
+          SELECT 1 FROM jsonb_array_elements_text(p."dominantColors"::jsonb) AS swatch(hex)
+          ${Prisma.raw(POSTGRES_PALETTE_MATCH)}
+        )
+      `)
+      paletteIds = matches.map((row) => row.id)
+    }
     // 标签有两种写法：`tags=a,b`（桌面端多选标签按数组发出）与旧的单个 `tag=a`，
     // 合并去重。`全部` 是界面上的「不限」哨兵值，不是真实标签名。
     const tagNames = [...new Set([
@@ -340,6 +362,7 @@ photos.get('/admin/photos', authMiddleware, async (c) => {
 
     // 构造查询条件（不过滤 showFlag）
     const where: Prisma.PhotoWhereInput = {}
+    if (paletteIds !== undefined) where.id = { in: paletteIds }
     // 多标签之间是「并且」：一枚标签一个 some，塞进同一个 some 就变成「任一命中」了。
     const andFilters: Prisma.PhotoWhereInput[] = tagNames.map((name) => ({ tags: { some: { name } } }))
     if (search) {

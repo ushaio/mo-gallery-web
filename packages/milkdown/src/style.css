@@ -4,6 +4,9 @@
 
 .milkdown-editor { display: flex; flex-direction: column; min-width: 0; min-height: 0; height: 100%; width: 100%; max-width: 100%; background: var(--background, #fff); color: var(--foreground, #262626); }
 .milkdown-editor-scroll { flex: 1; min-width: 0; min-height: 0; overflow-x: hidden; overflow-y: auto; overscroll-behavior: contain; }
+.milkdown-editor-scroll[hidden] { display: none; }
+.milkdown-editor-source { flex: 1; min-width: 0; min-height: 0; width: 100%; resize: none; border: 0; border-radius: 0; margin: 0; padding: 24px; background: inherit; color: inherit; font-family: ui-monospace, SFMono-Regular, Consolas, monospace; font-size: 13px; line-height: 1.8; tab-size: 2; overscroll-behavior: contain; scrollbar-gutter: stable; }
+.milkdown-editor-source:focus-visible { outline: 2px solid var(--ring, #64748b); outline-offset: -2px; }
 .milkdown-editor [data-milkdown-root] { min-width: 0; min-height: 100%; }
 .milkdown-editor .milkdown {
   min-width: 0;
@@ -240,7 +243,13 @@ body.is-media-card-dragging { cursor: grabbing; }
 /* 拖动中的百分比读数：压在卡片正中，不接收指针事件（否则会挡住手柄的 pointermove） */
 .milkdown-editor .milkdown-media-resize-badge { position: absolute; top: 50%; left: 50%; z-index: 4; transform: translate(-50%, -50%); padding: 3px 8px; border-radius: 6px; background: #000000b3; color: #fff; font-size: 12px; font-variant-numeric: tabular-nums; line-height: 1.4; pointer-events: none; }
 @media (prefers-reduced-motion: reduce) { .milkdown-editor .milkdown-media-resize { transition: none; } }
-.milkdown-editor-status { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 8px 12px; font-size: 11px; line-height: 1.4; color: var(--muted-foreground, #777); border-top: 1px solid var(--border, #e5e7eb); }
+.milkdown-editor-status { display: flex; flex: none; align-items: center; justify-content: space-between; gap: 16px; padding: 5px 12px; font-size: 11px; line-height: 1.4; color: var(--muted-foreground, #777); border-top: 1px solid var(--border, #e5e7eb); }
+.milkdown-editor-status-actions { display: flex; align-items: center; gap: 10px; }
+.milkdown-editor-source-toggle { display: inline-flex; flex: none; align-items: center; justify-content: center; gap: 5px; min-height: 26px; padding: 3px 7px; border: 1px solid transparent; border-radius: 5px; background: transparent; color: inherit; font: inherit; white-space: nowrap; cursor: pointer; }
+.milkdown-editor-source-toggle:hover, .milkdown-editor-source-toggle[aria-pressed='true'] { background: var(--muted, #f3f4f6); color: var(--foreground, #262626); }
+.milkdown-editor-source-toggle[aria-pressed='true'] { border-color: var(--border, #e5e7eb); }
+.milkdown-editor-source-toggle:focus-visible { outline: 2px solid var(--ring, #64748b); outline-offset: 2px; }
+.milkdown-editor-source-toggle:disabled { opacity: .5; cursor: default; }
 .milkdown-editor-error { display: flex; align-items: center; justify-content: space-between; gap: 12px; color: var(--destructive, #b91c1c); background: color-mix(in srgb, var(--destructive, #b91c1c) 7%, transparent); padding: 10px 14px; font-size: 13px; }
 .milkdown-editor-error button { cursor: pointer; border: 0; padding: 2px 5px; background: transparent; color: inherit; }
 .milkdown-media-dialog { width: min(960px, calc(100vw - 32px)); max-height: calc(100dvh - 48px); overflow: hidden; box-sizing: border-box; margin: auto; border: 1px solid var(--border, #ddd); border-radius: 16px; padding: 0; color: var(--foreground, #262626); background: var(--card, #fff); box-shadow: 0 24px 80px #0003; }
@@ -372,7 +381,7 @@ body.is-media-card-dragging { cursor: grabbing; }
 /* ---------- AI 润色：左右对照的差异浮窗 ----------
    注意 display 只在 [open] 上给：作者样式优先于 UA 的 `dialog:not([open]) { display: none }`，
    直接写 display: flex 会让没打开的 dialog 也露出来。 */
-.milkdown-polish-dialog { width: min(920px, calc(100vw - 32px)); max-height: calc(100dvh - 48px); box-sizing: border-box; margin: auto; padding: 0; overflow: hidden; border: 1px solid var(--border, #ddd); border-radius: 16px; color: var(--foreground, #262626); background: var(--card, #fff); box-shadow: 0 24px 80px #0003; flex-direction: column; }
+.milkdown-polish-dialog { width: min(860px, calc(100vw - 48px)); max-height: min(720px, calc(100dvh - 96px)); box-sizing: border-box; margin: auto; padding: 0; overflow: hidden; border: 1px solid var(--border, #ddd); border-radius: 16px; color: var(--foreground, #262626); background: var(--card, #fff); box-shadow: 0 24px 80px #0003; flex-direction: column; }
 .milkdown-polish-dialog[open] { display: flex; }
 .milkdown-polish-dialog::backdrop { background: #0006; backdrop-filter: blur(3px); }
 .milkdown-polish-dialog > header { display: flex; flex: 0 0 auto; align-items: flex-start; justify-content: space-between; gap: 12px; padding: 16px 20px; border-bottom: 1px solid var(--border, #ddd); }
@@ -417,6 +426,16 @@ body.is-media-card-dragging { cursor: grabbing; }
 .milkdown-polish-row-head { position: sticky; top: 0; z-index: 1; padding: 10px 0 8px; border-bottom: 1px solid var(--border, #ddd); color: var(--muted-foreground, #777); background: var(--card, #fff); font-size: 12px; font-weight: 600; }
 .milkdown-polish-row-head span { padding: 0 4px; }
 .milkdown-polish-row { align-items: start; padding: 3px 0; }
+.milkdown-polish-context { margin: 6px 0; }
+.milkdown-polish-context > summary { display: flex; min-height: 36px; box-sizing: border-box; align-items: center; gap: 8px; padding: 7px 10px; border: 1px solid var(--border); border-radius: 6px; list-style: none; color: var(--muted-foreground); background: var(--muted); font-size: 12px; line-height: 1.5; cursor: pointer; }
+.milkdown-polish-context > summary::-webkit-details-marker { display: none; }
+.milkdown-polish-context > summary > svg { flex-shrink: 0; }
+.milkdown-polish-context > summary:hover { color: var(--foreground); background: var(--accent); }
+.milkdown-polish-context > summary:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
+.milkdown-polish-context-expand,
+.milkdown-polish-context-collapse { color: var(--foreground); font-weight: 500; }
+.milkdown-polish-context:not([open]) .milkdown-polish-context-collapse,
+.milkdown-polish-context[open] .milkdown-polish-context-expand { display: none; }
 .milkdown-polish-cell { min-width: 0; padding: 4px 8px; border-radius: 7px; font-size: 13.5px; line-height: 1.75; overflow-wrap: anywhere; }
 .milkdown-polish-cell.is-del { background: color-mix(in srgb, var(--destructive, #b42318) 10%, transparent); }
 .milkdown-polish-cell.is-add { background: color-mix(in srgb, #4f9d69 13%, transparent); }
@@ -428,6 +447,10 @@ body.is-media-card-dragging { cursor: grabbing; }
 .milkdown-polish-cell .milkdown-content { color: inherit; font-size: inherit; line-height: inherit; }
 .milkdown-polish-cell .milkdown-content > :first-child { margin-top: 0; }
 .milkdown-polish-cell .milkdown-content > :last-child { margin-bottom: 0; }
+.milkdown-polish-dialog .milkdown-content img,
+.milkdown-polish-dialog .milkdown-content .milkdown-media-photo img { max-height: min(240px, 30dvh); object-fit: contain; }
+.milkdown-polish-dialog .milkdown-media-grid { max-height: min(240px, 30dvh); }
+.milkdown-polish-dialog .milkdown-media-grid .milkdown-media-photo img { max-height: 100%; object-fit: cover; }
 .milkdown-polish-cell .milkdown-content p,
 .milkdown-polish-cell .milkdown-content ul,
 .milkdown-polish-cell .milkdown-content ol,

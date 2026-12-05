@@ -40,6 +40,43 @@ export interface BlockDiff {
   changed: number
 }
 
+export interface BlockDiffGroup {
+  start: number
+  rows: BlockRow[]
+  collapsed: boolean
+}
+
+export function groupBlockDiffRows(rows: readonly BlockRow[]): BlockDiffGroup[] {
+  if (!rows.some(row => row.type !== 'same')) {
+    return [{ start: 0, rows: [...rows], collapsed: false }]
+  }
+  const groups: BlockDiffGroup[] = []
+  const append = (start: number, end: number, collapsed = false) => {
+    if (start < end) groups.push({ start, rows: rows.slice(start, end), collapsed })
+  }
+  let start = 0
+  while (start < rows.length) {
+    if (rows[start].type !== 'same') {
+      append(start, start + 1)
+      start += 1
+      continue
+    }
+    let end = start + 1
+    while (end < rows.length && rows[end].type === 'same') end += 1
+    const hiddenStart = start + (start > 0 ? 1 : 0)
+    const hiddenEnd = end - (end < rows.length ? 1 : 0)
+    if (hiddenEnd - hiddenStart < 2) {
+      append(start, end)
+    } else {
+      append(start, hiddenStart)
+      append(hiddenStart, hiddenEnd, true)
+      append(hiddenEnd, end)
+    }
+    start = end
+  }
+  return groups
+}
+
 /**
  * 进指纹的属性白名单。
  *

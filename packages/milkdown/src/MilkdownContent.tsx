@@ -8,6 +8,7 @@ import { mediaFromAttributes, normalizeMedia, safeMediaUrl, walkMarkdown } from 
 import type { MarkdownTree, MediaLinkPreviewResolver, MediaUrlResolver } from './media'
 import { remarkTextStyles } from './text-style'
 import { remarkBlockStyles } from './block-style'
+import { remarkTextStyleBlocks } from './text-style-block'
 import './content.css'
 
 function remarkMediaCards() {
@@ -99,7 +100,7 @@ export interface MilkdownContentProps {
 export function MilkdownContent({ content, className = '', resolveMediaUrl, resolveUploadPreview, resolveLinkPreview, showUploadStatus, onPhotoClick, language }: MilkdownContentProps) {
   return (
     <div className={`milkdown-content ${className}`}>
-      <ReactMarkdown remarkPlugins={[remarkGfm, remarkDirective, remarkHardBreaks, remarkMediaCards, remarkTextStyles, remarkBlockStyles]} components={{
+      <ReactMarkdown remarkPlugins={[remarkGfm, remarkDirective, remarkHardBreaks, remarkMediaCards, remarkTextStyles, remarkBlockStyles, remarkTextStyleBlocks]} components={{
         figure: ({ node, children }) => {
           const data = node?.properties?.dataMilkdownMedia ?? node?.properties?.['data-milkdown-media']
           if (typeof data !== 'string') return <figure>{children}</figure>

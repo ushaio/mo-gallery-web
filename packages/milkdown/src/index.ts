@@ -1,5 +1,6 @@
 export { MilkdownEditor } from './MilkdownEditor'
 export { EditorContentPrompt } from './EditorContentPrompt'
+export type { PolishDialogFrameProps } from './PolishDialog'
 export type { MilkdownEditorHandle, MilkdownEditorProps, MilkdownAiProvider, MilkdownAiPolish, MilkdownTextEdit, MilkdownTextEditResult, MilkdownKeyInput } from './MilkdownEditor'
 export { ImageEditDialog } from './ImageEditDialog'
 export type { ImageEditOptions, ImageEditRequest, ImageEditResult, ImageEditReference, ImageEditSizeOption } from './ImageEditDialog'

@@ -1,7 +1,8 @@
 'use client'
 
 import { forwardRef, useCallback, useEffect, useImperativeHandle, useLayoutEffect, useRef, useState } from 'react'
-import type { ReactNode } from 'react'
+import type { ComponentType, ReactNode } from 'react'
+import { Code2 } from 'lucide-react'
 import { Crepe } from '@milkdown/crepe'
 import type { AIProvider } from '@milkdown/crepe/feature/ai'
 import { Milkdown, MilkdownProvider, useEditor } from '@milkdown/react'
@@ -15,11 +16,13 @@ import { $prose, getMarkdown, insert, replaceAll } from '@milkdown/kit/utils'
 import { createFeatures } from './features'
 import type { AiPolishOptions, AiPolishRequest } from './features'
 import { PolishDialog } from './PolishDialog'
+import type { PolishDialogFrameProps } from './PolishDialog'
 import { hasNonTextNodeInside, locateText, replaceDocumentWithMarkdown, replaceRangeWithMarkdown } from './text-edit'
 import { attachFontSizeEdit } from './font-size-edit'
 import { createMediaView, mediaDirective, mediaSchema } from './media-plugin'
 import { createMediaMergePlugin, handleMediaCardDrop, handleMediaTileDrop } from './media-merge'
-import { createTextStyleInheritancePlugin, textStyleSchema } from './text-style-plugin'
+import { createTextStyleInheritancePlugin, emptyLineStyleMemory, textStyleSchema } from './text-style-plugin'
+import { persistEmptyLineStyles, textStyleBlockRemark, textStyleBlockSchema } from './text-style-block'
 import { ColorPalette } from './color-palette'
 import { blockStyleSchema } from './block-style-plugin'
 import { MediaDialog } from './MediaDialog'
@@ -177,6 +180,7 @@ export interface MilkdownEditorProps {
   onUpload?: (file: File) => Promise<string>
   resolveMediaUrl?: MediaUrlResolver
   renderMediaDialogSelect?: MediaDialogSelectRenderer
+  polishDialogFrame?: ComponentType<PolishDialogFrameProps>
   /**
    * 按 uploadId 取占位卡的本地预览图（blob: / 本地资源库缩略图）。
    *
@@ -280,6 +284,8 @@ const EditorInstance = forwardRef<MilkdownEditorHandle, MilkdownEditorProps>(fun
   const refreshers = useRef(new Set<() => void>())
   const [error, setError] = useState('')
   const [characters, setCharacters] = useState(0)
+  const [showSource, setShowSource] = useState(false)
+  const [sourceText, setSourceText] = useState(props.value)
   const [colorRequest, setColorRequest] = useState<{ field: 'color' | 'background'; view: import('@milkdown/kit/prose/view').EditorView; anchor: { top: number; left: number; bottom: number; right: number } } | null>(null)
   const [mediaRequest, setMediaRequest] = useState<MediaRequest | null>(null)
   const [imageEditRequest, setImageEditRequest] = useState<ImageEditRequest | null>(null)
@@ -383,10 +389,11 @@ const EditorInstance = forwardRef<MilkdownEditorHandle, MilkdownEditorProps>(fun
             const wasBusy = busy.current
             if (nextBusy !== wasBusy) { busy.current = nextBusy; options.current.onBusyChange?.(nextBusy) }
             if (!nextBusy && !suppressed.current && (wasBusy || !nextView.state.doc.eq(previous.doc))) {
-              const markdown = ctx.get(serializerCtx)(nextView.state.doc)
+              const markdown = ctx.get(serializerCtx)(persistEmptyLineStyles(nextView.state.doc, emptyLineStyleMemory(nextView.state)))
               setCharacters(nextView.state.doc.textContent.length)
               if (markdown !== latestValue.current) {
                 latestValue.current = markdown
+                setSourceText(markdown)
                 options.current.onChange(markdown)
               }
             }
@@ -399,6 +406,8 @@ const EditorInstance = forwardRef<MilkdownEditorHandle, MilkdownEditorProps>(fun
       .use(mediaDirective)
       .use(mediaSchema)
       .use(textStyleSchema)
+      .use(textStyleBlockSchema)
+      .use(textStyleBlockRemark)
       .use($prose(() => createTextStyleInheritancePlugin()))
       .use(blockStyleSchema)
       .use(createMediaView(() => ({
@@ -498,7 +507,7 @@ const EditorInstance = forwardRef<MilkdownEditorHandle, MilkdownEditorProps>(fun
       reportError(new Error(say('选中的是空白，没有可润色的文字。', 'The selection has no text to polish.')))
       return
     }
-    const documentMarkdown = request.ctx.get(serializerCtx)(state.doc)
+    const documentMarkdown = request.ctx.get(serializerCtx)(persistEmptyLineStyles(state.doc, emptyLineStyleMemory(state)))
     polishAbort.current?.abort()
     const controller = new AbortController()
     polishAbort.current = controller
@@ -636,7 +645,7 @@ const EditorInstance = forwardRef<MilkdownEditorHandle, MilkdownEditorProps>(fun
     // 整篇对照用序列化后的 Markdown，而不是 textBetween 的纯文本：右侧（润色结果）本来就是
     // Markdown，左侧若是纯文本，媒体卡会只剩一行 `::media{...}` 之差、格式也全被抹平，
     // 渲染式对照就会把「一张没动过的图」显示成「删掉一张、又加了一张」。
-    const before = whole ? editor.ctx.get(serializerCtx)(state.doc) : state.doc.textBetween(from, to, '\n\n')
+    const before = whole ? editor.ctx.get(serializerCtx)(persistEmptyLineStyles(state.doc, emptyLineStyleMemory(state))) : state.doc.textBetween(from, to, '\n\n')
     if (!before.trim()) return Promise.resolve({ ok: false, reason: say('这段范围里没有文字。', 'That range has no text.') })
 
     const controller = new AbortController()
@@ -682,6 +691,7 @@ const EditorInstance = forwardRef<MilkdownEditorHandle, MilkdownEditorProps>(fun
     try {
       editor.action(replaceAll(props.value))
       latestValue.current = props.value
+      setSourceText(props.value)
       setCharacters(editor.ctx.get(editorViewCtx).state.doc.textContent.length)
     } catch (cause) { reportError(cause) }
     finally { suppressed.current = false }
@@ -901,9 +911,25 @@ const EditorInstance = forwardRef<MilkdownEditorHandle, MilkdownEditorProps>(fun
 
   return <div className={`milkdown-editor ${props.className ?? ''}`} data-editor="milkdown" aria-busy={loading}>
     {error && props.showInlineError !== false && <div className="milkdown-editor-error" role="alert">{error}<button type="button" aria-label={zh ? '关闭错误提示' : 'Dismiss error'} onClick={() => setError('')}>×</button></div>}
-    <div className="milkdown-editor-scroll"><Milkdown /></div>
+    <div className="milkdown-editor-scroll" hidden={showSource}><Milkdown /></div>
+    {showSource && <textarea
+      className="milkdown-editor-source"
+      aria-label={zh ? 'Markdown 源文本（只读）' : 'Markdown source (read only)'}
+      value={sourceText}
+      readOnly
+      spellCheck={false}
+    />}
     {colorRequest && <ColorPalette field={colorRequest.field} view={colorRequest.view} language={props.language ?? 'zh'} anchor={colorRequest.anchor} onClose={() => { setColorRequest(null); colorRequest.view.focus() }} />}
-    <div className="milkdown-editor-status"><span>{loading ? (zh ? '正在加载编辑器…' : 'Loading editor…') : `${characters} ${zh ? '字' : 'characters'}`}{props.statusBar?.materialCount !== undefined && ` · ${props.statusBar.materialCount} ${zh ? '张素材' : 'photos'}`}</span><span>{props.statusBar?.trailing}</span></div>
+    <div className="milkdown-editor-status">
+      <span>{loading ? (zh ? '正在加载编辑器…' : 'Loading editor…') : `${characters} ${zh ? '字' : 'characters'}`}{props.statusBar?.materialCount !== undefined && ` · ${props.statusBar.materialCount} ${zh ? '张素材' : 'photos'}`}</span>
+      <div className="milkdown-editor-status-actions">
+        {props.statusBar?.trailing}
+        <button type="button" className="milkdown-editor-source-toggle" aria-pressed={showSource} disabled={loading} onClick={() => setShowSource((current) => !current)}>
+          <Code2 size={14} aria-hidden="true" />
+          {zh ? '源文本' : 'Source'}
+        </button>
+      </div>
+    </div>
     {mediaRequest && <MediaDialog initial={mediaRequest.initial} language={props.language ?? 'zh'} resolveUploadPreview={props.resolveUploadPreview} resolveLinkPreview={props.resolveLinkPreview} resolveMediaUrl={props.resolveMediaUrl} renderSelect={props.renderMediaDialogSelect} onClose={closeMedia} onSubmit={(media) => {
       const editor = get()
       if (editor?.status !== EditorStatus.Created) return
@@ -926,6 +952,7 @@ const EditorInstance = forwardRef<MilkdownEditorHandle, MilkdownEditorProps>(fun
       onSubmit={applyImageEdit}
     />}
     {polishSession && <PolishDialog
+      frame={props.polishDialogFrame}
       language={props.language ?? 'zh'}
       label={polishSession.label}
       variant={polishSession.generated ? 'polish' : 'edit'}

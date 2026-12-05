@@ -1,3 +1,4 @@
+import { srgbToLab, deltaE76, type LabColor } from './colors'
 import ExifReader from 'exifreader'
 import sharp, { type Metadata } from 'sharp'
 
@@ -171,6 +172,19 @@ export async function extractExifData(buffer: Buffer): Promise<ExifData> {
 const DOMINANT_COLOR_CENTER_BONUS = 1.6
 const DOMINANT_COLOR_MIN_DELTA_E = 12.0
 
+/**
+ * 色卡数量的上下限。数量不再固定：提取器只看这张图自己有多少「站得住的颜色」，
+ * 结果永远落在 [MIN, MAX] 之内（图片本身可辨识颜色不足时会更少，但不会强行凑色）。
+ */
+export const DOMINANT_COLOR_COUNT_MIN = 3
+export const DOMINANT_COLOR_COUNT_MAX = 7
+
+/**
+ * 一个候选色要占多大权重份额，才算「这张图真有这个颜色」。
+ * 低于该份额的候选只在凑够下限时才补进来，避免把画面里零星几个像素当成主色。
+ */
+const DOMINANT_COLOR_SHARE_FLOOR = 0.03
+
 interface DominantColorPass {
   minL: number
   maxL: number
@@ -193,73 +207,20 @@ interface DominantColorBucket {
   b: number
 }
 
-interface LabColor {
-  l: number
-  a: number
-  b: number
+/** 一个通过感知去重的主色候选，weight 是该色桶在一趟采样里的累计权重。 */
+interface DominantColorCandidate {
+  hex: string
+  weight: number
 }
 
-// Precomputed sRGB to Linear conversion table
-const srgbToLinearLUT = new Float64Array(256)
-for (let i = 0; i < 256; i++) {
-  const u = i / 255
-  srgbToLinearLUT[i] = u <= 0.04045 ? u / 12.92 : Math.pow((u + 0.055) / 1.055, 2.4)
-}
-
-// Precomputed CIELAB transfer function table (8192 steps)
-const LAB_TRANSFER_STEPS = 8192
-const labTransferLUT = new Float64Array(LAB_TRANSFER_STEPS)
-
-function labTransferExact(t: number): number {
-  if (t > 0.008856) {
-    return Math.cbrt(t)
-  }
-  return 7.787 * t + 16.0 / 116.0
-}
-
-for (let i = 0; i < LAB_TRANSFER_STEPS; i++) {
-  labTransferLUT[i] = labTransferExact(i / (LAB_TRANSFER_STEPS - 1))
-}
-
-function labTransfer(t: number): number {
-  let index = Math.floor(t * (LAB_TRANSFER_STEPS - 1))
-  if (index < 0) {
-    index = 0
-  } else if (index >= LAB_TRANSFER_STEPS) {
-    index = LAB_TRANSFER_STEPS - 1
-  }
-  return labTransferLUT[index]
-}
-
-function srgbToLab(r: number, g: number, b: number): LabColor {
-  const linearR = srgbToLinearLUT[r]
-  const linearG = srgbToLinearLUT[g]
-  const linearB = srgbToLinearLUT[b]
-
-  const x = (linearR * 0.4124564 + linearG * 0.3575761 + linearB * 0.1804375) / 0.95047
-  const y = linearR * 0.2126729 + linearG * 0.7151522 + linearB * 0.0721750
-  const z = (linearR * 0.0193339 + linearG * 0.1191920 + linearB * 0.9503041) / 1.08883
-
-  const fx = labTransfer(x)
-  const fy = labTransfer(y)
-  const fz = labTransfer(z)
-
-  return {
-    l: 116 * fy - 16,
-    a: 500 * (fx - fy),
-    b: 200 * (fy - fz),
-  }
+/** 一趟采样的结果：候选色（已按权重降序、已去重）与参与比较的总权重。 */
+interface DominantColorPalette {
+  candidates: DominantColorCandidate[]
+  totalWeight: number
 }
 
 function getChroma(c: LabColor): number {
   return Math.sqrt(c.a * c.a + c.b * c.b)
-}
-
-function deltaE76(c1: LabColor, c2: LabColor): number {
-  const dl = c1.l - c2.l
-  const da = c1.a - c2.a
-  const db = c1.b - c2.b
-  return Math.sqrt(dl * dl + da * da + db * db)
 }
 
 function clampInt(value: number, low: number, high: number): number {
@@ -280,14 +241,13 @@ function roundToByte(value: number): number {
   return clampInt(rounded, 0, 255)
 }
 
-function sampleDominantColors(
+function collectDominantColorPalette(
   data: Buffer,
   width: number,
   height: number,
   step: number,
-  count: number,
   pass: DominantColorPass,
-): string[] {
+): DominantColorPalette {
   const centerX = width / 2
   const centerY = height / 2
   const halfW = width / 2
@@ -341,11 +301,16 @@ function sampleDominantColors(
   }
 
   if (buckets.size === 0) {
-    return []
+    return { candidates: [], totalWeight: 0 }
+  }
+
+  let totalWeight = 0
+  for (const bucket of buckets.values()) {
+    totalWeight += bucket.weight
   }
 
   const values = Array.from(buckets.values()).sort((a, b) => b.weight - a.weight)
-  const result: string[] = []
+  const candidates: DominantColorCandidate[] = []
   const seen: LabColor[] = []
 
   for (const bucket of values) {
@@ -368,29 +333,89 @@ function sampleDominantColors(
 
     seen.push(lab)
     const hex = `#${((1 << 24) + (r << 16) + (g << 8) + b).toString(16).slice(1)}`
-    result.push(hex)
+    candidates.push({ hex, weight: bucket.weight })
 
-    if (result.length >= count) {
+    // 上限之外的颜色不参与挑选：再往里收只会把边缘杂色当主色。
+    if (candidates.length >= DOMINANT_COLOR_COUNT_MAX) {
       break
     }
   }
 
-  return result
+  return { candidates, totalWeight }
+}
+
+/** 把调用方要求 / 图片自适应得出的数量收进 [MIN, MAX]。 */
+function clampDominantColorCount(value: number): number {
+  if (!Number.isFinite(value)) {
+    return DOMINANT_COLOR_COUNT_MIN
+  }
+  const rounded = Math.round(value)
+  if (rounded < DOMINANT_COLOR_COUNT_MIN) return DOMINANT_COLOR_COUNT_MIN
+  if (rounded > DOMINANT_COLOR_COUNT_MAX) return DOMINANT_COLOR_COUNT_MAX
+  return rounded
+}
+
+/**
+ * 决定这次到底出几个色块。
+ *
+ * - `requested > 0`：调用方点名要的数量，仍然被钳制在 [MIN, MAX]，且不超过实际候选数。
+ * - `requested <= 0`：按图片自适应。先数「权重份额达到 floor」的候选（候选已按权重降序，
+ *   所以这些就是排名靠前的那些），再钳制进 [MIN, MAX]；图片本身可辨识颜色不足时，
+ *   取到下限为止就不再往下凑，宁可少也不塞杂色。
+ */
+function dominantColorCount(
+  candidates: readonly DominantColorCandidate[],
+  totalWeight: number,
+  requested: number,
+): number {
+  let upper = candidates.length
+  if (upper > DOMINANT_COLOR_COUNT_MAX) {
+    upper = DOMINANT_COLOR_COUNT_MAX
+  }
+  if (upper <= 0) {
+    return 0
+  }
+
+  const floorCount = Math.min(DOMINANT_COLOR_COUNT_MIN, upper)
+
+  if (requested > 0) {
+    return Math.min(clampDominantColorCount(requested), upper)
+  }
+
+  if (totalWeight <= 0) {
+    return floorCount
+  }
+
+  let meaningful = 0
+  for (const candidate of candidates) {
+    if (candidate.weight / totalWeight >= DOMINANT_COLOR_SHARE_FLOOR) {
+      meaningful += 1
+    }
+  }
+
+  if (meaningful < floorCount) {
+    return floorCount
+  }
+  return Math.min(meaningful, upper)
 }
 
 /**
  * Extract dominant colors from an image buffer using the CIELAB multi-pass perceptual algorithm.
  *
+ * 色块数量不再写死：默认由这张图自己决定（`requested <= 0`），画面里有多少站得住的
+ * 颜色就出几块，结果恒定落在 [DOMINANT_COLOR_COUNT_MIN, DOMINANT_COLOR_COUNT_MAX]。
+ * 图片本身可辨识颜色不足时会更少，宁缺勿塞杂色。
+ *
  * @param buffer - Raw image file buffer
- * @param count - Maximum number of colors to extract (default: 5)
+ * @param requested - 可选：点名要的数量；仍会被钳制到 [MIN, MAX]，且不超过实际候选数。传 0 / 省略 = 自适应
  * @returns Array of hex color strings (e.g. ['#3d2b1f', '#d5a86a', ...])
  */
 export async function extractDominantColors(
   buffer: Buffer,
-  count: number = 5,
+  requested: number = 0,
 ): Promise<string[]> {
   try {
-    if (!buffer || buffer.length === 0 || count <= 0) {
+    if (!buffer || buffer.length === 0) {
       return []
     }
 
@@ -412,10 +437,12 @@ export async function extractDominantColors(
     }
 
     for (const pass of DOMINANT_COLOR_PASSES) {
-      const colors = sampleDominantColors(data, width, height, step, count, pass)
-      if (colors.length > 0) {
-        return colors
+      const palette = collectDominantColorPalette(data, width, height, step, pass)
+      if (palette.candidates.length === 0) {
+        continue
       }
+      const take = dominantColorCount(palette.candidates, palette.totalWeight, requested)
+      return palette.candidates.slice(0, take).map((candidate) => candidate.hex)
     }
 
     return []
