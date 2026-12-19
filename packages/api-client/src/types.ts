@@ -173,7 +173,10 @@ export interface StoryCoverCropValue {
   height: number
 }
 
-export type EditorType = 'tiptap' | 'milkdown'
+export type EditorType = 'tiptap' | 'milkdown' | 'mo-editor'
+
+/** 各编辑器记录最近一次写入的时间（ISO 字符串）；用于判断哪条记录是最新版本。 */
+export type ContentUpdatedAt = Partial<Record<EditorType, string>> | null
 
 export interface ArticleContentDto {
   editorType: EditorType
@@ -182,6 +185,10 @@ export interface ArticleContentDto {
   tiptapContent: string
   tiptapContentJson?: TiptapJsonContent | null
   milkContent?: string | null
+  /** mo-editor 自己的正文记录：MoEditor 原生文档模型 JSON（与 milkContent 各存一份）。 */
+  moContent?: string | null
+  /** 各编辑器记录的最近更新时刻；切换编辑器时以最近更新的那条记录为唯一真源。 */
+  contentUpdatedAt?: ContentUpdatedAt
 }
 
 export interface StoryDto extends ArticleContentDto {

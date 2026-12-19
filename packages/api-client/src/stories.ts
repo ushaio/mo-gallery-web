@@ -57,6 +57,8 @@ export async function createStory(
     tiptapContent?: string
     tiptapContentJson?: TiptapJsonContent | null
     milkContent?: string | null
+    moContent?: string | null
+    contentUpdatedAt?: Record<string, string> | null
     isPublished: boolean
     photoIds?: string[]
     coverPhotoId?: string
@@ -83,6 +85,8 @@ export async function updateStory(
     tiptapContent?: string
     tiptapContentJson?: TiptapJsonContent | null
     milkContent?: string | null
+    moContent?: string | null
+    contentUpdatedAt?: Record<string, string> | null
     isPublished?: boolean
     coverPhotoId?: string | null
     coverCrop?: StoryCoverCropValue | null

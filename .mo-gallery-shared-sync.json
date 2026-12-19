@@ -3,10 +3,10 @@
   "note": "本文件由 mo-gallery-shared 的 pnpm sync 生成，请勿手工编辑。source.commit 是最近一次内容变更时执行同步的 shared HEAD；source.dirty 为 true 表示当时该改动尚未提交。",
   "source": {
     "repo": "github.com/ushaio/mo-gallery-shared",
-    "commit": "bace5158f9618cae04435eb6cea3c808a1c240ac",
+    "commit": "7ae96b6a698e5f59f9b75eb6cb2b63f62aaa1e5a",
     "dirty": true
   },
-  "syncedAt": "2026-12-06T11:41:02.438Z",
+  "syncedAt": "2026-12-19T07:13:40.556Z",
   "packages": {
     "admin-console": {
       "hash": "sha256:890018a5fafaf3aa708d184514563b2c4d1f5d5bdcd5d8aee40b42fba6625ae4",
@@ -17,7 +17,7 @@
       "files": 31
     },
     "api-client": {
-      "hash": "sha256:606f4c20332aece53d14020bbf4c1c196f72d8d790f5be4cd923090e460cbde7",
+      "hash": "sha256:f1f945eb1424d99780e2735f9b95441589864b57dd64dfb7479a79b2df26bf04",
       "files": 24
     },
     "content-core": {
@@ -29,19 +29,15 @@
       "files": 9
     },
     "milkdown": {
-      "hash": "sha256:d64b978059a84485d0013f306d369e4d8ebb6588d73960ef5af63c027b718bcf",
+      "hash": "sha256:1d6688d905127887f4c6d9148951bce3f1aac106b8f17f0d8a3ebf0aad2275d5",
       "files": 35
-    },
-    "mo-editor": {
-      "hash": "sha256:f6830c74c8b60c808745e086a793b630ffd3df3f686c910968dc60bfcc8b7a97",
-      "files": 6
     },
     "public-site": {
       "hash": "sha256:4fef924a138f247243d5157b14e5e30a5ffd83ffe4a23d1e91b91a8ac4669717",
       "files": 20
     },
     "tiptap-editor": {
-      "hash": "sha256:ed92a9e73e133f6ef557fed574bdb4969be7dd03bd2cb909ccef9e2606b16fbe",
+      "hash": "sha256:90e2f9aa1adc72ea3bf8209cb5767ecb6046e7149ba91bc93cfabfb0ea015e19",
       "files": 50
     }
   }

@@ -25,7 +25,7 @@ export interface LegacyNode {
 }
 
 export interface LegacyContentSource {
-  editorType?: 'tiptap' | 'milkdown'
+  editorType?: 'tiptap' | 'milkdown' | 'mo-editor'
   milkContent?: string | null
   tiptapContentJson?: unknown
   tiptapContent?: string | null
