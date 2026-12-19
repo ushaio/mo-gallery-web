@@ -396,12 +396,17 @@ export function galleryColumns(count: number): number {
  * 图片外边距而没有间隙）。表格是唯一同时扛得住这两种改写的形式 —— 编辑器无论「按白名单过滤 CSS 属性值」
  * 还是「拆掉/规整 div」，都不会拆表格，`td` 的百分比宽度与 `padding` 也一律保留。
  * 列数沿用 `galleryColumns`（与页面渲染同一来源）；间隙由 `td` 的 `padding` 给（不依赖 `gap` / `border-spacing`）。
- * 代价：公众号里拿不到 4:3 铺满裁切（那要靠 `aspect-ratio`/`object-fit`），所以这里只统一宽度、
- * 高度按原图比例 —— 同一行的图片因此可能不等高（顶端对齐）。
+ * 裁切用固定 4:3 的 `padding-top` 盒子 + `background-size:cover`：公众号保留 background-*，
+ * 而 grid/flex/aspect-ratio/object-fit 不保证。代价是图片变成背景图，点图放大与公众号图片转存会丢失。
  */
 const WECHAT_GALLERY_TABLE_STYLE = 'width:100%;table-layout:fixed;border-collapse:collapse;margin:0'
 const WECHAT_GALLERY_CELL_PADDING = '2px'
-const WECHAT_GALLERY_TILE_IMAGE_STYLE = 'display:block;width:100%;height:auto;margin:0'
+/**
+ * 拼图格在公众号里的裁切：用固定 4:3 的 padding-top 盒子 + background-size:cover。
+ * 公众号会过滤 grid/flex/aspect-ratio，但保留内联的 background-image / background-size；
+ * 这比 <img> 的原比例多一步裁切，代价是背景图不是图片元素（没有点图放大/公众号图片转存）。
+ */
+const WECHAT_GALLERY_TILE_CROP_STYLE = 'height:0;padding-top:75%;background-position:50% 50%;background-repeat:no-repeat;background-size:cover'
 const WECHAT_MEDIA_CAPTION_STYLE = 'margin:0;padding:10px 16px;border-top:1px solid #ddd;font-size:13px;line-height:1.6;color:#777'
 const WECHAT_MEDIA_FIGURE_STYLE = 'margin:20px 0'
 
@@ -409,6 +414,10 @@ const WECHAT_MEDIA_FIGURE_STYLE = 'margin:20px 0'
 function appendInlineStyle(element: HTMLElement, css: string) {
   const current = (element.getAttribute('style') ?? '').trim().replace(/;+$/, '')
   element.setAttribute('style', current ? `${current};${css}` : css)
+}
+
+function cssUrl(value: string): string {
+  return `url('${value.replace(/\\/g, '\\\\').replace(/'/g, "\\'")}')`
 }
 
 /**
@@ -467,9 +476,13 @@ function buildWechatGalleryTable(document: Document, tiles: HTMLElement[]): HTML
       // 百分比宽度兼作固定表格布局的列权重；padding 就是格与格之间的间隙
       appendInlineStyle(cell, `width:${(100 / columns).toFixed(4)}%;padding:${WECHAT_GALLERY_CELL_PADDING};border:0;vertical-align:top`)
       const image = tile.querySelector<HTMLElement>('img')
-      if (image) {
-        appendInlineStyle(image, WECHAT_GALLERY_TILE_IMAGE_STYLE)
-        cell.appendChild(image)
+      const src = image?.getAttribute('src')?.trim() ?? ''
+      if (src) {
+        const crop = document.createElement('div')
+        appendInlineStyle(crop, `${WECHAT_GALLERY_TILE_CROP_STYLE};background-image:${cssUrl(src)}`)
+        // 空 div 可能被编辑器折叠；放一个零号字号的零宽字符占住节点，不影响 padding 撑出的 4:3 高度。
+        crop.innerHTML = '<span style="font-size:0;line-height:0">&#8203;</span>'
+        cell.appendChild(crop)
       } else {
         // 取不到图的那一格（中性缺图位）整格搬过来，别把内容丢掉
         cell.appendChild(tile)

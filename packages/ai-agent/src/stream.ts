@@ -36,6 +36,7 @@ export type EditorAiStreamEvent =
   | { type: 'response-start'; id: string }
   | { type: 'response-end'; id: string }
   | { type: 'text-delta'; id: string; text: string }
+  | { type: 'text-final'; id: string; text: string }
   | { type: 'reasoning-delta'; id: string; text: string }
   | { type: 'tool-input-start'; id: string; name: string }
   | { type: 'tool-input-delta'; id: string; delta: string }
@@ -45,7 +46,7 @@ export type EditorAiStreamEvent =
 
 export type EditorAiTraceBlock =
   | { type: 'activity'; id: string; status: 'waiting' }
-  | { type: 'text'; id: string; text: string }
+  | { type: 'text'; id: string; text: string; phase?: 'final' }
   /**
    * 思考段。`startedAt` / `endedAt` 是本进程内的 `performance.now()` 读数，只在
    * 「这段思考想了多久」这一个用途上存在：起点在第一个 reasoning-delta 打，终点在
@@ -132,6 +133,13 @@ export function reduceEditorAiTrace(
   }
 
   const visibleBlocks = blocks.filter(block => block.type !== 'activity')
+  if (event.type === 'text-final') {
+    const closed = closeReasoningBlocks(visibleBlocks, now)
+    const final: EditorAiTraceBlock = { type: 'text', id: event.id, text: event.text, phase: 'final' }
+    const index = closed.findIndex(block => block.type === 'text' && block.id === event.id)
+    if (index < 0) return [...closed, final]
+    return closed.map((block, position) => position === index ? final : block)
+  }
   if (event.type === 'text-delta' || event.type === 'reasoning-delta') {
     return appendTraceTextBlock(
       event.type === 'text-delta' ? closeReasoningBlocks(visibleBlocks, now) : visibleBlocks,

@@ -10,7 +10,9 @@ import { CURATED_PAGE_KINDS, normalizeAlbumKind, type AlbumWithKind } from '@/li
 const PHOTO_INCLUDE = { tags: true, camera: true, lens: true } as const
 const STORY_INCLUDE = {
   ...ARTICLE_CONTENT_INCLUDE,
-  photos: { where: { showFlag: true }, include: PHOTO_INCLUDE },
+  // showFlag 只约束「画廊」里的公开展示，不影响叙事浏览：叙事照片即使被设为不在画廊展示，
+  // 也要随叙事一起返回（列表页封面、张数与详情页素材都以这里为准）。
+  photos: { include: PHOTO_INCLUDE },
 } as const
 const BLOG_LIST_SELECT = {
   id: true,

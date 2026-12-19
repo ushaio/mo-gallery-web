@@ -59,6 +59,12 @@
 .milkdown-media-image, .milkdown-media-gallery, .milkdown-media-upload { border: 0; background: transparent; border-radius: 8px; }
 /* 拿不到本地预览的待上传占位卡（只有编辑器里会出现）：虚线框表示「这里将来是一张图」 */
 .milkdown-media-placeholder { border: 1px dashed var(--border, #ddd); background: var(--muted, #f3f4f6); border-radius: 12px; }
+/* 音频类嵌入播放器（网易云 / Spotify）的 iframe 页面自带一层带边框的播放器卡片，外层再套
+   边框、底色与圆角就成了「框套框」。与图片族同理：去掉外层卡片本体，播放器本身即内容。
+   卡片也没有头部，编辑 / 删除 / 打开按钮浮在播放器右上角（见 .milkdown-media-overlay）。
+   纯 <audio> 卡（没有 provider）仍需要这层框与头部。 */
+.milkdown-media-audio[data-provider] { border: 0; background: transparent; border-radius: 0; }
+.milkdown-media-audio[data-provider]:hover .milkdown-media-overlay { opacity: 1; }
 .milkdown-media svg { flex-shrink: 0; fill: none; }
 .milkdown-media a { color: inherit; text-decoration: none; }
 .milkdown-media figcaption { margin: 0; padding: 10px 16px; border-top: 1px solid var(--border, #ddd); font-size: 13px; line-height: 1.6; color: var(--muted-foreground, #777); white-space: pre-wrap; overflow-wrap: anywhere; }

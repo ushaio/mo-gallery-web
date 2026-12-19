@@ -16,6 +16,10 @@
 
 ## [Unreleased]
 
+1. fix: 叙事列表 / 详情 SSR 查询不再用 `showFlag` 过滤叙事照片（`server/lib/queries.ts` 的 `STORY_INCLUDE`）；`showFlag` 只约束画廊里的公开展示，隐藏于画廊的照片仍随叙事返回，列表页封面与照片张数不再丢失。
+
+1. chore: 同步 `ai-agent` 镜像，文本轨迹支持独立确认最终答复，工具循环保留分步正文并返回最后一步答案。
+
 1. feat: 照片上传与主色重算的 `dominantColors` 数量改为按图片色彩丰富度在 3–7 之间自适应，不再固定 5 个；同步 image-pipeline 镜像，官网与 Desktop 采用同一规则。
 
 1. feat: 照片颜色筛选 `paletteTolerance` 改为 0–100 整数字符串，PostgreSQL 直接使用请求阈值，配合 Desktop 连续滑动条；同步 image-pipeline 镜像及校验。

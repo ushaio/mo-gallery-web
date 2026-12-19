@@ -60,7 +60,17 @@ interface FeatureOptions {
 }
 
 const svg = (path: string) => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">${path}</svg>`
-const mediaIcon = svg('<rect x="3" y="3" width="18" height="18" rx="3"/><circle cx="8" cy="8" r="1.5"/><path d="m3 17 5-5 4 4 3-3 6 6"/>')
+// Crepe 的主题给菜单 / 顶栏里的 svg 统一写了 fill，描边图标里闭合的形状会被整块填实。
+// 媒体图标因此按内置图标的画法（填充型路径）来写，颜色仍由主题的 fill / color 决定。
+const filled = (path: string) => `<svg viewBox="0 0 24 24" fill="currentColor">${path}</svg>`
+const mediaKindIcons: Record<MediaKind, string> = {
+  image: filled('<path fill-rule="evenodd" d="M5 3h14a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2Zm1.6 14.4h10.8l-3.4-4.5-2.5 3-1.8-2.2-3.1 3.7ZM15.6 7a1.6 1.6 0 1 0 0 3.2 1.6 1.6 0 0 0 0-3.2Z"/>'),
+  gallery: filled('<rect x="3" y="3" width="8" height="8" rx="2"/><rect x="13" y="3" width="8" height="8" rx="2"/><rect x="3" y="13" width="8" height="8" rx="2"/><rect x="13" y="13" width="8" height="8" rx="2"/>'),
+  video: filled('<path fill-rule="evenodd" d="M5 4h14a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2Zm5 4.4v7.2l6-3.6-6-3.6Z"/>'),
+  audio: filled('<path d="M12 3v9.28a4.39 4.39 0 0 0-1.5-.28C8.01 12 6 14.01 6 16.5S8.01 21 10.5 21c2.31 0 4.2-1.75 4.45-4H15V6h4V3h-7Z"/>'),
+  link: filled('<path d="M3.9 12c0-1.71 1.39-3.1 3.1-3.1h4V7H7c-2.76 0-5 2.24-5 5s2.24 5 5 5h4v-1.9H7c-1.71 0-3.1-1.39-3.1-3.1ZM8 13h8v-2H8v2Zm9-6h-4v1.9h4c1.71 0 3.1 1.39 3.1 3.1s-1.39 3.1-3.1 3.1h-4V17h4c2.76 0 5-2.24 5-5s-2.24-5-5-5Z"/>'),
+  file: filled('<path fill-rule="evenodd" d="M6 2c-1.1 0-2 .9-2 2v16c0 1.1.9 2 2 2h12c1.1 0 2-.9 2-2V8l-6-6H6Zm7 7V3.5L18.5 9H13Z"/><path d="M8 13h8v1.5H8V13Zm0 3h5v1.5H8V16Z"/>'),
+}
 const undoIcon = svg('<path d="M3 10h11a6 6 0 0 1 0 12M3 10l5-5M3 10l5 5" transform="translate(0 -3)"/>')
 const redoIcon = svg('<path d="M21 10H10a6 6 0 0 0 0 12m11-12-5-5m5 5-5 5" transform="translate(0 -3)"/>')
 const panelIcon = svg('<rect x="3" y="3" width="18" height="18" rx="2"/><path d="M15 3v18m-5-9 2 2-2 2"/>')
@@ -186,7 +196,7 @@ export function createFeatures(options: FeatureOptions): NonNullable<CrepeConfig
             onRun: (ctx: Ctx) => stepSize(ctx, 1),
           })
         builder.addGroup('media', zh ? '媒体' : 'Media').addItem('media', {
-          icon: mediaIcon, active: () => false, onRun: () => options.openMedia('image'),
+          icon: mediaKindIcons.image, active: () => false, onRun: () => options.openMedia('image'),
         })
         if (options.toolbarAction) builder.getGroup('media').addItem('library', {
           icon: `<span data-mo-toolbar-mark="library"></span>${panelIcon}`,
@@ -245,7 +255,7 @@ export function createFeatures(options: FeatureOptions): NonNullable<CrepeConfig
       buildMenu: (builder) => {
         const group = builder.addGroup('media-cards', zh ? '媒体卡片' : 'Media cards')
         for (const kind of ['image', 'gallery', 'video', 'audio', 'link', 'file'] as const) {
-          group.addItem(`media-${kind}`, { label: mediaLabels[options.language][kind], icon: mediaIcon, onRun: () => options.openMedia(kind) })
+          group.addItem(`media-${kind}`, { label: mediaLabels[options.language][kind], icon: mediaKindIcons[kind], onRun: () => options.openMedia(kind) })
         }
       },
     },

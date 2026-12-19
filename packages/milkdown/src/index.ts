@@ -1,6 +1,5 @@
 export { MilkdownEditor } from './MilkdownEditor'
 export { EditorContentPrompt } from './EditorContentPrompt'
-export type { PolishDialogFrameProps } from './PolishDialog'
 export type { MilkdownEditorHandle, MilkdownEditorProps, MilkdownAiProvider, MilkdownAiPolish, MilkdownTextEdit, MilkdownTextEditResult, MilkdownKeyInput } from './MilkdownEditor'
 export { ImageEditDialog } from './ImageEditDialog'
 export type { ImageEditOptions, ImageEditRequest, ImageEditResult, ImageEditReference, ImageEditSizeOption } from './ImageEditDialog'
@@ -22,3 +21,4 @@ export type { BlockDiff, BlockRow, BlockRowType, ContentBlock, DiffRow } from '.
 export { buildMediaMarkdown, getMilkdownPhotoIds, getMilkdownText, getMilkdownUploadIds, hasPendingMilkdownUploads } from './media'
 export type { MediaCardData, MediaImage, MediaKind, MediaUrlResolver } from './media'
 export type { MediaDialogSelectProps, MediaDialogSelectRenderer } from './media-dialog-select'
+export type { MediaDialogFrameProps } from './MediaDialog'

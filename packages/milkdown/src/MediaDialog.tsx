@@ -1,6 +1,7 @@
 'use client'
 
 import { useEffect, useRef, useState } from 'react'
+import type { ComponentType, ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { CheckCircle2, X } from 'lucide-react'
 import { GALLERY_LAYOUTS, MEDIA_KINDS, mediaAlign, normalizeGalleryLayout, normalizeMedia, safeMediaUrl } from './media'
@@ -31,6 +32,34 @@ const layoutSamples: Record<GalleryLayout, number> = { grid: 5, stack: 3, split:
 /** 线框缩略图的格子边长（px）：列 = 该值，行 = 该值的 3/4，与卡片 4:3 的格子一致。 */
 const LAYOUT_FRAME_CELL = 8
 
+/** 媒体弹窗的外壳契约：宿主换壳时只需要包住内容并接住关闭动作。 */
+export interface MediaDialogFrameProps {
+  children: ReactNode
+  title: string
+  onClose: () => void
+}
+
+function NativeMediaDialogFrame({ children, title, onClose }: MediaDialogFrameProps) {
+  const dialogRef = useRef<HTMLDialogElement>(null)
+  useEffect(() => {
+    const dialog = dialogRef.current
+    dialog?.showModal()
+    return () => dialog?.close()
+  }, [])
+  return createPortal(
+    <dialog
+      ref={dialogRef}
+      className="milkdown-media-dialog"
+      aria-label={title}
+      onCancel={(event) => { event.preventDefault(); onClose() }}
+      onClick={(event) => { if (event.target === event.currentTarget) onClose() }}
+    >
+      {children}
+    </dialog>,
+    document.body,
+  )
+}
+
 interface MediaDialogProps {
   initial: MediaCardData
   language: 'zh' | 'en'
@@ -43,12 +72,13 @@ interface MediaDialogProps {
    */
   resolveLinkPreview?: MediaLinkPreviewResolver
   renderSelect?: MediaDialogSelectRenderer
+  /** 换掉原生 modal dialog 外壳（Desktop 用自绘窗口栏下的弹窗）。 */
+  frame?: ComponentType<MediaDialogFrameProps>
   onSubmit: (media: MediaCardData) => void
   onClose: () => void
 }
 
-export function MediaDialog({ initial, language, resolveUploadPreview, resolveMediaUrl, resolveLinkPreview, renderSelect, onSubmit, onClose }: MediaDialogProps) {
-  const dialogRef = useRef<HTMLDialogElement>(null)
+export function MediaDialog({ initial, language, resolveUploadPreview, resolveMediaUrl, resolveLinkPreview, renderSelect, frame: Frame = NativeMediaDialogFrame, onSubmit, onClose }: MediaDialogProps) {
   const initialMedia = normalizeMedia(initial)
   const [kind, setKind] = useState<MediaKind>(initialMedia.kind === 'upload' ? 'image' : initialMedia.kind)
   const [url, setUrl] = useState(initialMedia.src ?? '')
@@ -201,14 +231,10 @@ export function MediaDialog({ initial, language, resolveUploadPreview, resolveMe
     }))
   }
 
-  useEffect(() => {
-    const dialog = dialogRef.current
-    dialog?.showModal()
-    return () => dialog?.close()
-  }, [])
+  const dialogTitle = zh ? '插入 / 编辑媒体' : 'Insert / edit media'
 
-  return createPortal(
-    <dialog ref={dialogRef} className="milkdown-media-dialog" aria-labelledby="milkdown-media-dialog-title" onCancel={onClose} onClick={(event) => { if (event.target === event.currentTarget) onClose() }}>
+  return (
+    <Frame title={dialogTitle} onClose={onClose}>
       <form onSubmit={(event) => {
         event.preventDefault()
         const media = buildMedia()
@@ -221,7 +247,7 @@ export function MediaDialog({ initial, language, resolveUploadPreview, resolveMe
         }
         onSubmit(media)
       }}>
-        <header><h2 id="milkdown-media-dialog-title">{zh ? '插入 / 编辑媒体' : 'Insert / edit media'}</h2><button type="button" aria-label={zh ? '关闭' : 'Close'} onClick={onClose}><X size={18} /></button></header>
+        <header><h2 id="milkdown-media-dialog-title">{dialogTitle}</h2><button type="button" aria-label={zh ? '关闭' : 'Close'} onClick={onClose}><X size={18} /></button></header>
         {/* 左参数 / 右预览：参数改动立刻在右侧兑现，不必先「应用」再回文档里看效果。
             两栏各自滚动，header / footer 钉在两头。 */}
         <div className="milkdown-media-dialog-main">
@@ -338,7 +364,6 @@ export function MediaDialog({ initial, language, resolveUploadPreview, resolveMe
         </div>
         <footer><button type="button" onClick={onClose}>{zh ? '取消' : 'Cancel'}</button><button type="submit" className="milkdown-dialog-submit">{zh ? '应用' : 'Apply'}</button></footer>
       </form>
-    </dialog>,
-    document.body,
+    </Frame>
   )
 }

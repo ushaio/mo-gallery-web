@@ -158,6 +158,9 @@ export function MediaCard({ media: value, resolveUrl, resolveUploadPreview, reso
   const linkIcon = media.icon ? resolve(media.icon) : safeMediaUrl(linkPreview?.icon ?? '')
   const embed = media.embed
   const isPlayer = Boolean(embed) || media.kind === 'video' || media.kind === 'audio'
+  // 网易云 / Spotify 的 iframe 本身就是一张带边框的播放器卡片：不再套头部与外框，
+  // 操作按钮改为浮在播放器上（见下方 overlay），鼠标悬停时出现。
+  const isAudioEmbed = Boolean(embed) && media.kind === 'audio'
   const fallbackTitle = media.kind === 'audio' ? (zh ? '音频' : 'Audio') : media.kind === 'video' ? (zh ? '视频' : 'Video') : (zh ? '媒体' : 'Media')
   const title = media.title
     || (embed ? mediaProviderLabel(embed.provider, language) : '')
@@ -300,13 +303,17 @@ export function MediaCard({ media: value, resolveUrl, resolveUploadPreview, reso
     /* 摊开的那排选择排在 <figure> **之前**：它浮在卡片上方，DOM 顺序跟着视觉走。
        收起时（默认）这里就是空，只读渲染下输出与从前一字不差。 */
     <>{alignPanel}<figure className={`milkdown-media milkdown-media-${media.kind}${placeholder ? ' milkdown-media-placeholder' : ''}`} data-media-kind={media.kind} data-media-align={mediaAlign(media)} data-media-width={media.width ? '' : undefined} data-provider={embed?.provider} style={media.width ? { width: media.width } : undefined}>
-      {isPlayer && <div className="milkdown-media-header">
+      {isPlayer && !isAudioEmbed && <div className="milkdown-media-header">
         <span className="milkdown-media-icon"><Icon size={18} /></span>
         <div className="milkdown-media-info"><strong>{title}</strong>{source && <small>{source}</small>}</div>
         <div className="milkdown-media-controls">
           {src && <a className="milkdown-media-open" href={src} target="_blank" rel="noopener noreferrer" aria-label={openLabel} title={openLabel}><ExternalLink size={15} /></a>}
           {actions}
         </div>
+      </div>}
+      {isAudioEmbed && (src || actions) && <div className="milkdown-media-overlay">
+        {src && <a className="milkdown-media-open" href={src} target="_blank" rel="noopener noreferrer" aria-label={openLabel} title={openLabel}><ExternalLink size={15} /></a>}
+        {actions}
       </div>}
       {!isPlayer && (media.kind === 'image' || media.kind === 'gallery' || media.kind === 'upload') && (alignControl || actions) && <div className="milkdown-media-overlay">{alignControl}{actions}</div>}
       {media.kind === 'image' && renderImage({ src: media.src ?? '', alt: media.title, photoId: media.photoId })}

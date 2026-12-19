@@ -73,19 +73,34 @@ export async function streamVercelAiText(
 
     let fullText = ''
     const responseActivityId = 'response-0'
+    let step = 0
+    let textSegment = 0
+    let continuingText = false
+    let completed = false
     let responseStarted = false
     try {
       for await (const part of result.fullStream) {
         let event: EditorAiStreamEvent | null = null
+        if (part.type === 'abort') throw createAbortError(options.signal?.reason)
+        if (part.type === 'reasoning-delta' || part.type === 'tool-input-start' || part.type === 'tool-call' || part.type === 'tool-result' || part.type === 'tool-error') continuingText = false
         if (part.type === 'start') {
           responseStarted = true
           event = { type: 'response-start', id: responseActivityId }
+        } else if (part.type === 'start-step') {
+          step += 1
+          fullText = ''
+          continuingText = false
         } else if (part.type === 'text-delta') {
+          if (!continuingText) {
+            textSegment += 1
+            fullText = ''
+            continuingText = true
+          }
           fullText += part.text
           options.onChunk(part.text)
-          event = { type: 'text-delta', id: part.id, text: part.text }
+          event = { type: 'text-delta', id: `${responseActivityId}-text-${step}-${textSegment}`, text: part.text }
         } else if (part.type === 'reasoning-delta') {
-          event = { type: 'reasoning-delta', id: part.id, text: part.text }
+          event = { type: 'reasoning-delta', id: `${responseActivityId}-reasoning-${step}-${part.id}`, text: part.text }
         } else if (part.type === 'tool-input-start') {
           event = { type: 'tool-input-start', id: part.id, name: part.toolName }
         } else if (part.type === 'tool-input-delta') {
@@ -114,6 +129,10 @@ export async function streamVercelAiText(
           if (Object.values(usage).some(value => typeof value === 'number')) {
             options.onUsage?.(usage)
           }
+          if (part.finishReason !== 'stop') throw new Error(`Agent response did not complete (${part.finishReason})`)
+          options.signal?.throwIfAborted()
+          completed = true
+          event = { type: 'text-final', id: `${responseActivityId}-text-${step}-${textSegment}`, text: fullText }
         }
         if (event) options.onEvent?.(event)
       }
@@ -121,6 +140,8 @@ export async function streamVercelAiText(
       if (responseStarted) options.onEvent?.({ type: 'response-end', id: responseActivityId })
     }
 
+    options.signal?.throwIfAborted()
+    if (!completed) throw new Error('Agent stream ended before completion')
     return fullText
   } catch (error) {
     if (options.signal?.aborted) throw createAbortError(options.signal.reason)

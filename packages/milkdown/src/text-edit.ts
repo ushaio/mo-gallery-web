@@ -208,6 +208,17 @@ function missingNonTextNodes(original: ProseNode, next: ProseNode): string | nul
 }
 
 /**
+ * 预览用的「改完之后长什么样」：只算文档，不派发、不落盘。
+ * 编辑器内联 diff 用它和当前文档对照，确认时仍走上面两条替换函数。
+ */
+export function proposedDocument(ctx: Ctx, from: number, to: number, markdown: string, whole: boolean): ProseNode {
+  if (whole) return ctx.get(parserCtx)(markdown)
+  const view: EditorView = ctx.get(editorViewCtx)
+  const content = toInsertable(ctx, view.state.doc, from, to, markdown)
+  return view.state.tr.replaceWith(from, to, content).doc
+}
+
+/**
  * 用一段 Markdown 替换**整篇**正文（整篇润色走这条路）。
  *
  * 与 `replaceRangeWithMarkdown` 的分工：那个改一段、能在段落中间退化成纯文字；

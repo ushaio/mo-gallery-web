@@ -2,7 +2,7 @@
 
 import { forwardRef, useCallback, useEffect, useImperativeHandle, useLayoutEffect, useRef, useState } from 'react'
 import type { ComponentType, ReactNode } from 'react'
-import { Code2 } from 'lucide-react'
+import { Check, Code2, RotateCcw, Sparkles, X } from 'lucide-react'
 import { Crepe } from '@milkdown/crepe'
 import type { AIProvider } from '@milkdown/crepe/feature/ai'
 import { Milkdown, MilkdownProvider, useEditor } from '@milkdown/react'
@@ -15,9 +15,8 @@ import type { EditorView } from '@milkdown/kit/prose/view'
 import { $prose, getMarkdown, insert, replaceAll } from '@milkdown/kit/utils'
 import { createFeatures } from './features'
 import type { AiPolishOptions, AiPolishRequest } from './features'
-import { PolishDialog } from './PolishDialog'
-import type { PolishDialogFrameProps } from './PolishDialog'
-import { hasNonTextNodeInside, locateText, replaceDocumentWithMarkdown, replaceRangeWithMarkdown } from './text-edit'
+import { buildInlineDiff, clearInlineDiff, inlineDiffKey, inlineDiffPlugin } from './inline-diff'
+import { hasNonTextNodeInside, locateText, proposedDocument, replaceDocumentWithMarkdown, replaceRangeWithMarkdown } from './text-edit'
 import { attachFontSizeEdit } from './font-size-edit'
 import { createMediaView, mediaDirective, mediaSchema } from './media-plugin'
 import { createMediaMergePlugin, handleMediaCardDrop, handleMediaTileDrop } from './media-merge'
@@ -26,6 +25,7 @@ import { persistEmptyLineStyles, textStyleBlockRemark, textStyleBlockSchema } fr
 import { ColorPalette } from './color-palette'
 import { blockStyleSchema } from './block-style-plugin'
 import { MediaDialog } from './MediaDialog'
+import type { MediaDialogFrameProps } from './MediaDialog'
 import { ImageEditDialog } from './ImageEditDialog'
 import type { ImageEditOptions, ImageEditReference, ImageEditResult } from './ImageEditDialog'
 import { buildMediaMarkdown, normalizeMedia, safeMediaUrl } from './media'
@@ -77,7 +77,7 @@ export interface MilkdownEditorHandle {
    * 用一段文字定位、再把它换掉 —— 供外部 AI 工具（对话框里的 Agent）改稿用。
    *
    * 定位在点击那一刻的正文上现算，且要求**唯一命中**：找不到或有歧义都如实返回原因，
-   * 不按近似位置硬改。命中后先弹浮窗对照差异，用户点「替换原文」才写进文档，
+   * 不按近似位置硬改。命中后把差异标在正文上，用户点「接受修改」才写进文档，
    * 整套是一次事务（Ctrl+Z 一步退回）。因此调用方拿到 `ok: true` 才算真的改过。
    */
   applyTextEdit: (edit: MilkdownTextEdit) => Promise<MilkdownTextEditResult>
@@ -148,7 +148,7 @@ export interface MilkdownTextEdit {
   find?: string
   /** 替换后的文字（Markdown）。 */
   replace: string
-  /** 浮窗标题上的动作名，缺省「AI 修改」。 */
+  /** 确认条上的动作名，缺省「AI 修改」。 */
   label?: string
   /**
    * 替换范围。
@@ -180,7 +180,11 @@ export interface MilkdownEditorProps {
   onUpload?: (file: File) => Promise<string>
   resolveMediaUrl?: MediaUrlResolver
   renderMediaDialogSelect?: MediaDialogSelectRenderer
-  polishDialogFrame?: ComponentType<PolishDialogFrameProps>
+  /**
+   * 媒体弹窗的外壳。不传时用浏览器原生 modal dialog；Desktop 换成它自己的弹窗外壳，
+   * 让遮罩从自绘窗口栏下方开始、窗口按钮保持可见可点。
+   */
+  mediaDialogFrame?: ComponentType<MediaDialogFrameProps>
   /**
    * 按 uploadId 取占位卡的本地预览图（blob: / 本地资源库缩略图）。
    *
@@ -245,7 +249,7 @@ interface ImageEditRequest {
 }
 
 /**
- * 一次「AI 润色」的现场：从点下按钮到用户在浮窗里下结论，这段时间的所有状态都在这里。
+ * 一次「AI 润色」的现场：从点下按钮到用户接受或拒绝，这段时间的所有状态都在这里。
  *
  * 正文在确认前一个字都不动 —— 模型的输出只活在这个对象里，`acceptPolish` 才把它
  * 作为一次普通事务写进文档（因此可以整步撤销）。
@@ -258,7 +262,7 @@ interface PolishSession {
   docSize: number
   /** 求值后的指令，重新生成时原样再用一次（外部 AI 工具改稿没有指令，空串）。 */
   instruction: string
-  /** 浮窗标题用的按钮文案。 */
+  /** 确认条上的按钮文案。 */
   label: string
   /**
    * 结果是不是模型流式生成的：只有它才谈得上「重新生成」。
@@ -403,6 +407,7 @@ const EditorInstance = forwardRef<MilkdownEditorHandle, MilkdownEditorProps>(fun
     }))
 
     crepe.editor
+      .use(inlineDiffPlugin)
       .use(mediaDirective)
       .use(mediaSchema)
       .use(textStyleSchema)
@@ -478,7 +483,7 @@ const EditorInstance = forwardRef<MilkdownEditorHandle, MilkdownEditorProps>(fun
 
   /**
    * 跑一次润色。两条铁律：
-   * 1. 模型输出只进浮窗，**绝不**在确认前写进文档（这正是之前 `runAICmd` 的问题）。
+   * 1. 模型输出只画成内联对照，**绝不**在确认前写进文档（这正是之前 `runAICmd` 的问题）。
    * 2. 位置在点击那一刻就固定下来，并记下当时的文档尺寸；确认时尺寸对不上就说明
    *    期间正文被改过，那两个位置已经不可信，宁可让用户重来也不要错位替换。
    */
@@ -523,7 +528,7 @@ const EditorInstance = forwardRef<MilkdownEditorHandle, MilkdownEditorProps>(fun
       streaming: true,
       controller,
     }
-    // 上一个浮窗如果还在等结论（外部 AI 工具发起的），这里要让它知道「被新的挤掉了」，
+    // 上一轮对照如果还在等结论（外部 AI 工具发起的），这里要让它知道「被新的挤掉了」，
     // 否则那个 Promise 永远悬着，调用它的模型会一直等到超时。
     setPolishSession((current) => {
       if (current && current.controller !== controller) current.settle?.({ ok: false, cancelled: true })
@@ -541,7 +546,7 @@ const EditorInstance = forwardRef<MilkdownEditorHandle, MilkdownEditorProps>(fun
       if (!final) throw new Error(say('模型没有返回内容，换个模型或者稍后再试。', 'The model returned nothing. Try another model or retry later.'))
       setPolishSession((current) => current && current.controller === controller ? { ...current, after: final, streaming: false } : current)
     } catch (error) {
-      // 用户点了「停止」或关掉了浮窗：这不是故障，别弹 toast。
+      // 用户点了「停止」或拒绝了这次改动：这不是故障，别弹 toast。
       if (controller.signal.aborted) return
       setPolishSession((current) => current && current.controller === controller ? null : current)
       reportError(error)
@@ -564,6 +569,8 @@ const EditorInstance = forwardRef<MilkdownEditorHandle, MilkdownEditorProps>(fun
       reportError(new Error(reason))
       return
     }
+    // 对照期间正文被过滤事务锁住；写入前先撤掉内联标记，替换事务才能通过。
+    clearInlineDiff(view)
     try {
       // 结果按 Markdown 解析，保留模型可能带回来的加粗、序号、分段等结构；
       // 写入逻辑与「外部 AI 工具改稿」共用，两条链路必须对「怎么把文字写回去」保持一致。
@@ -577,10 +584,12 @@ const EditorInstance = forwardRef<MilkdownEditorHandle, MilkdownEditorProps>(fun
       const reason = error instanceof Error ? error.message : String(error)
       session.settle?.({ ok: false, reason })
       reportError(error)
+      // 写入被拒（例如媒体卡被抄丢）时正文没动，重建对照让用户还能看见问题。
+      setPolishSession((current) => current === session ? { ...current } : current)
     }
   }, [get, polishSession, reportError, say])
 
-  /** 放弃：断掉请求、关掉浮窗，正文一个字都不动。 */
+  /** 放弃：断掉请求、收起对照，正文一个字都不动。 */
   const rejectPolish = useCallback(() => {
     const session = polishSession
     polishAbort.current?.abort()
@@ -605,7 +614,7 @@ const EditorInstance = forwardRef<MilkdownEditorHandle, MilkdownEditorProps>(fun
    * 外部 AI 工具（悬浮球对话框里的 Agent）改正文的唯一入口。
    *
    * 分三步：定位 → 摆出对照 → 用户点了才写。
-   * 定位必须唯一命中（`locateText` 会如实说「找不到」或「出现多次」），浮窗确认前正文
+   * 定位必须唯一命中（`locateText` 会如实说「找不到」或「出现多次」），确认前正文
    * 一个字都不动，确认后的写入是一次事务，所以 Ctrl+Z 能整步退回。返回的 Promise 就是
    * 这个结论 —— 调用它的模型只能通过它知道我到底改没改。
    */
@@ -683,6 +692,36 @@ const EditorInstance = forwardRef<MilkdownEditorHandle, MilkdownEditorProps>(fun
 
   useLayoutEffect(() => { polishRunner.current = (request) => { void runPolish(request) } }, [runPolish])
 
+  /**
+   * 把对照画在正文上：删除内容用行内标记，新增内容用挂件插回原位置。
+   * 文档本身不动，确认后仍由 acceptPolish 做一次可撤销的替换。
+   */
+  const appliedDiff = useRef<PolishSession | 'none'>('none')
+  useEffect(() => {
+    const editor = get()
+    if (editor?.status !== EditorStatus.Created) return
+    const view = editor.ctx.get(editorViewCtx)
+    if (!polishSession || polishSession.streaming) {
+      if (appliedDiff.current !== 'none') {
+        clearInlineDiff(view)
+        appliedDiff.current = 'none'
+      }
+      return
+    }
+    if (appliedDiff.current === polishSession) return
+    appliedDiff.current = polishSession
+    try {
+      const next = proposedDocument(editor.ctx, polishSession.from, polishSession.to, polishSession.after, polishSession.scope === 'document')
+      const decorations = buildInlineDiff(view.state.doc, next)
+      let tr = view.state.tr.setMeta(inlineDiffKey, decorations).setMeta('addToHistory', false)
+      const first = decorations.find()[0]
+      if (first) tr = tr.setSelection(TextSelection.near(tr.doc.resolve(Math.min(first.from, tr.doc.content.size)))).scrollIntoView()
+      view.dispatch(tr)
+    } catch (cause) {
+      reportError(cause)
+    }
+  }, [get, polishSession, reportError])
+
   useEffect(() => {
     if (loading || props.value === latestValue.current) return
     const editor = get()
@@ -697,12 +736,13 @@ const EditorInstance = forwardRef<MilkdownEditorHandle, MilkdownEditorProps>(fun
     finally { suppressed.current = false }
   }, [get, loading, props.value, reportError])
 
+  const reviewing = polishSession !== null
   useEffect(() => {
     const editor = get()
     if (loading || editor?.status !== EditorStatus.Created) return
-    editor.ctx.get(editorViewCtx).setProps({ editable: () => !options.current.readOnly })
+    editor.ctx.get(editorViewCtx).setProps({ editable: () => !options.current.readOnly && !reviewing })
     refreshers.current.forEach((render) => render())
-  }, [get, loading, props.readOnly, props.resolveUploadPreview, props.resolveMediaUrl, props.language])
+  }, [get, loading, props.readOnly, props.resolveUploadPreview, props.resolveMediaUrl, props.language, reviewing])
 
   const insertMarkdown = useCallback((markdown: string) => {
     const editor = get()
@@ -930,7 +970,7 @@ const EditorInstance = forwardRef<MilkdownEditorHandle, MilkdownEditorProps>(fun
         </button>
       </div>
     </div>
-    {mediaRequest && <MediaDialog initial={mediaRequest.initial} language={props.language ?? 'zh'} resolveUploadPreview={props.resolveUploadPreview} resolveLinkPreview={props.resolveLinkPreview} resolveMediaUrl={props.resolveMediaUrl} renderSelect={props.renderMediaDialogSelect} onClose={closeMedia} onSubmit={(media) => {
+    {mediaRequest && <MediaDialog initial={mediaRequest.initial} language={props.language ?? 'zh'} frame={props.mediaDialogFrame} resolveUploadPreview={props.resolveUploadPreview} resolveLinkPreview={props.resolveLinkPreview} resolveMediaUrl={props.resolveMediaUrl} renderSelect={props.renderMediaDialogSelect} onClose={closeMedia} onSubmit={(media) => {
       const editor = get()
       if (editor?.status !== EditorStatus.Created) return
       const view = editor.ctx.get(editorViewCtx)
@@ -951,20 +991,15 @@ const EditorInstance = forwardRef<MilkdownEditorHandle, MilkdownEditorProps>(fun
       onClose={() => { setImageEditRequest(null); const editor = get(); if (editor?.status === EditorStatus.Created) editor.ctx.get(editorViewCtx).focus() }}
       onSubmit={applyImageEdit}
     />}
-    {polishSession && <PolishDialog
-      frame={props.polishDialogFrame}
-      language={props.language ?? 'zh'}
-      label={polishSession.label}
-      variant={polishSession.generated ? 'polish' : 'edit'}
-      before={polishSession.before}
-      after={polishSession.after}
-      streaming={polishSession.streaming}
-      resolveMediaUrl={props.resolveMediaUrl}
-      onAccept={acceptPolish}
-      onReject={rejectPolish}
-      onRetry={polishSession.generated ? retryPolish : undefined}
-      onStop={rejectPolish}
-    />}
+    {polishSession && <div className="milkdown-inline-diff-bar" role="toolbar" aria-label={polishSession.label}>
+      <span className="milkdown-inline-diff-label"><Sparkles size={14} aria-hidden="true" />{polishSession.label}</span>
+      <span className="milkdown-inline-diff-hint">{polishSession.streaming ? (zh ? '正在生成…' : 'Generating…') : (zh ? '确认前正文不会改动' : 'Nothing changes until you confirm')}</span>
+      {polishSession.streaming ? <button type="button" className="milkdown-inline-diff-reject" onClick={rejectPolish}>{zh ? '停止' : 'Stop'}</button> : <>
+        {polishSession.generated && <button type="button" onClick={retryPolish}><RotateCcw size={13} aria-hidden="true" />{zh ? '重新生成' : 'Regenerate'}</button>}
+        <button type="button" className="milkdown-inline-diff-reject" onClick={rejectPolish}><X size={13} aria-hidden="true" />{zh ? '拒绝' : 'Reject'}</button>
+        <button type="button" className="milkdown-inline-diff-accept" onClick={acceptPolish} disabled={!polishSession.after}><Check size={13} aria-hidden="true" />{polishSession.generated ? (zh ? '替换原文' : 'Replace') : (zh ? '接受修改' : 'Accept')}</button>
+      </>}
+    </div>}
   </div>
 })
 
